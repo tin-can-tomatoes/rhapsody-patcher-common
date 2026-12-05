@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Generate the BootX headers that src/core.c includes.
+
+    gen-bootx-data.py additions ADDITIONS OUTPUT
+    gen-bootx-data.py original ORIGINAL ADDITIONS OUTPUT
+
+"additions" writes bootx_additions.h from src/bootx-additions.fs, the Forth
+words this project adds to the BootX script header. Every build needs it; it
+contains no Apple text. core.c makes the patched header at run time from the
+original it reads from the Rhapsody disk, with bootx_derive().
+
+"original" writes bootx_orig.h, Apple's original header for undo, from the
+10429-byte file extracted by tools/extract-bootx.py. It is only used when the
+build is configured with an original (see meson.build and the README); the
+resulting app then contains Apple's text.
+
+The modified header is made from the original by these edits, which are
+located by tag names only (core.c's bootx_derive() does the same in C; this
+Python version is a build-time cross-check of the additions file):
+
+  1. " PowerMac3,6" is inserted at the end of the machine list, just before
+     the newline in front of </COMPATIBLE>.
+  2. The icon section, from "<ICON" up to and including "</ICON>" and the
+     newline after it, is removed.
+  3. Right after "<BOOT-SCRIPT>" and its newline, the additions are inserted,
+     with "&", "<" and ">" written as "&amp;", "&lt;" and "&gt;" (the header
+     is parsed as SGML-like text), followed by blank padding. Apple's boot
+     script follows unchanged.
+
+The padding brings the header back to exactly 10429 bytes so that the loader
+program behind it does not move. With P padding bytes it is P // 64 lines of
+63 spaces and a newline, preceded, if P % 64 is not zero, by one line of
+(P % 64) - 1 spaces and a newline.
+
+The additions, the original and the result are checked against known MD5
+sums; anything else is an error and nothing is written. If the additions are
+changed on purpose, ADDITIONS_MD5 and NEW_MD5 here and kBootxNewMd5 in
+src/core.c must be updated together.
+
+Data is stored with each byte XORed with BOOTX_KEY so that archive tools do
+not mistake the Forth text ("begin ... while") for an embedded uuencoded file.
+"""
+
+import hashlib
+import os
+import sys
+
+LENGTH = 10429
+ORIG_MD5 = "2f6ac954858b4d776ac10ca590f456e6"
+NEW_MD5 = "fc29bfff1cb6ea1a0d2007d3a081dbc6"     # v4 (v3 was 5388633d06639c53083924a33cb071ce, v2 c4ef4ddecc968378a9622c8b3d304e9f)
+ADDITIONS_MD5 = "4c1b65223706d526ccddf3f276690742"  # v4 (v3's additions were 93dc0f81f87f942fae8f27d73055822f)
+KEY = 0xA5
+
+
+def fail(msg):
+    sys.stderr.write("gen-bootx-data: error: %s\n" % msg)
+    sys.exit(1)
+
+
+def find_once(data, anchor):
+    i = data.find(anchor)
+    if i < 0 or data.find(anchor, i + 1) >= 0:
+        fail("tag %r not found exactly once in the original header" % anchor.decode())
+    return i
+
+
+def padding(n):
+    if n < 0:
+        fail("additions are %d bytes too long to fit in the header" % -n)
+    full, rest = divmod(n, 64)
+    head = b" " * (rest - 1) + b"\n" if rest else b""
+    return head + (b" " * 63 + b"\n") * full
+
+
+def escape(text):
+    return text.replace(b"&", b"&amp;").replace(b"<", b"&lt;").replace(b">", b"&gt;")
+
+
+def build(orig, additions):
+    # 1. machine list
+    compat_end = find_once(orig, b"\n</COMPATIBLE>")
+    # 2. icon section
+    icon_start = find_once(orig, b"<ICON")
+    icon_end = find_once(orig, b"</ICON>\n") + len(b"</ICON>\n")
+    # 3. boot script
+    script = find_once(orig, b"<BOOT-SCRIPT>\n") + len(b"<BOOT-SCRIPT>\n")
+    if not compat_end < icon_start < icon_end < script:
+        fail("tags of the original header are not in the expected order")
+
+    head = (orig[:compat_end] + b" PowerMac3,6" + orig[compat_end:icon_start]
+            + orig[icon_end:script] + escape(additions))
+    tail = orig[script:]
+    return head + padding(LENGTH - len(head) - len(tail)) + tail
+
+
+def c_array(name, data):
+    enc = [b ^ KEY for b in data]
+    rows = []
+    for i in range(0, len(enc), 20):
+        rows.append("  " + ",".join(str(v) for v in enc[i:i + 20]))
+    return ("static const unsigned char %s[%d] = {\n%s\n};\n"
+            % (name, len(data), ",\n".join(rows)))
+
+
+def read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError as e:
+        fail(str(e))
+
+
+def md5(data):
+    return hashlib.md5(data).hexdigest()
+
+
+def check_additions(path):
+    additions = read(path)
+    if md5(additions) != ADDITIONS_MD5:
+        fail("%s has MD5 %s, expected %s. If it was changed on purpose, update "
+             "ADDITIONS_MD5 and NEW_MD5 here and kBootxNewMd5 in src/core.c."
+             % (path, md5(additions), ADDITIONS_MD5))
+    return additions
+
+
+def write(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def main(argv):
+    mode = argv[1] if len(argv) > 1 else ""
+    if mode == "additions" and len(argv) == 4:
+        additions = check_additions(argv[2])
+        write(argv[3],
+              "/* Generated by tools/gen-bootx-data.py from src/bootx-additions.fs (this\n"
+              " * project's Forth words for the BootX header; no Apple text). Each byte is\n"
+              " * XORed with BOOTX_KEY so that archive tools do not mistake the Forth text\n"
+              " * for an embedded uuencoded file. */\n"
+              "#define BOOTX_KEY 0x%02X\n#define BOOTX_ADD_LEN %dU\n" % (KEY, len(additions))
+              + c_array("kBootxAddX", additions))
+        return 0
+    if mode == "original" and len(argv) == 5:
+        orig_path, add_path, out_path = argv[2:]
+        orig = read(orig_path)
+        additions = check_additions(add_path)
+        if len(orig) != LENGTH or md5(orig) != ORIG_MD5:
+            fail("%s is not Apple's original BootX header (expected %d bytes, MD5 %s; "
+                 "got %d bytes, MD5 %s). Extract it again with tools/extract-bootx.py."
+                 % (orig_path, LENGTH, ORIG_MD5, len(orig), md5(orig)))
+        new = build(orig, additions)
+        if len(new) != LENGTH or md5(new) != NEW_MD5:
+            fail("the patched header made from %s does not match the expected result "
+                 "(expected MD5 %s, got %s)" % (orig_path, NEW_MD5, md5(new)))
+        write(out_path,
+              "/* Generated by tools/gen-bootx-data.py from the extracted BootX header.\n"
+              " * Do not commit: this is Apple's original header text (XORed with 0x%02X),\n"
+              " * built in for undo and for updating an earlier patched header. */\n" % KEY
+              + c_array("kBootxOrigX", orig))
+        return 0
+    sys.stderr.write("usage: gen-bootx-data.py additions ADDITIONS OUTPUT\n"
+                     "       gen-bootx-data.py original ORIGINAL ADDITIONS OUTPUT\n")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

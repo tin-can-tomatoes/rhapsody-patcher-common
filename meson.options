@@ -1,0 +1,6 @@
+option('host_test', type : 'feature', value : 'auto',
+  description : 'Build tools/host_test, a native test of the patch logic against disk images (auto: only when built stand-alone)')
+option('bootx_source', type : 'string', value : '',
+  description : 'Disk image or device of an unpatched Rhapsody 1.2v3 disk to extract Apple\'s BootX header from at setup and build it in (default: the BOOTX_SOURCE environment variable)')
+option('bootx_header', type : 'string', value : 'bootx/BootX-header.orig',
+  description : 'Already extracted BootX header to build in if it exists and no source is given (relative paths are from this project\'s source directory; empty: never)')

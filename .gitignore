@@ -1,0 +1,19 @@
+# Meson build directories
+/build/
+/build-*/
+
+# Outputs of a manual build
+*.o
+/host_test
+/host_test_noembed
+
+# Apple's BootX header, extracted by tools/extract-bootx.py: never commit
+/bootx/
+BootX-header.orig
+bootx_orig.h
+bootx_data.h
+# generated from src/bootx-additions.fs
+bootx_additions.h
+
+__pycache__/
+*.pyc
