@@ -62,8 +62,9 @@ what has been confirmed on real hardware. In short: the boot loader patch
 (updating an earlier header) and the kernel 1920x1080 patch were confirmed on
 the owner's MDD with an earlier version of the Mac app; the `Sime` deletion
 was confirmed there by hand at the Open Firmware prompt and then, as part of
-the v3 header, with the Mac app 0.7; the v4 header itself has not yet run on
-real hardware; the Rage 128
+the v3 header, with the Mac app 0.7; the v4 header was confirmed there with
+the Mac app 0.8 (it starts the MDD, there is no restart loop, and the chosen
+resolution persists with every patch applied); the Rage 128
 driver's start-up change and the early-NVRAM patch are aimed at the saved
 screen resolution not coming back after a restart, and whether they achieve
 that has not been confirmed on hardware.
