@@ -265,4 +265,6 @@ tools/extract-bootx.py       extracts Apple's BootX header (optional)
 tools/host_test.c            native test harness
 ```
 
-No licence has been chosen for this code yet.
+Licensed under the MIT License; see [LICENSE](LICENSE).
+`src/md5.c` is derived from Alexander Peslyak's public-domain MD5
+implementation.

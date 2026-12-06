@@ -1,3 +1,7 @@
+/*
+ * MD5 message digest (RFC 1321). Derived from the public-domain
+ * implementation by Alexander Peslyak (Solar Designer).
+ */
 #include "md5.h"
 #include <string.h>
 
